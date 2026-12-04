@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>GBA Player - bring your own game</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;background:#0b0b10;color:#fff;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  #game{width:100vw;height:100dvh;display:none}
+  body.playing #game{display:block}
+  #home{position:fixed;inset:0;z-index:10001;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
+  body.playing #home{display:none}
+  h1{font-size:24px}
+  #home p{font-size:14px;color:rgba(255,255,255,.65);max-width:380px;line-height:1.5}
+  #drop{width:min(380px,90vw);padding:34px 18px;border:2px dashed rgba(255,255,255,.3);border-radius:16px;cursor:pointer;background:#141828}
+  #drop.over{border-color:#1AAFFF;background:#1b2340}
+  #pick{margin-top:12px;padding:12px 24px;font-size:15px;font-weight:700;color:#fff;background:#1AAFFF;border:none;border-radius:10px;cursor:pointer}
+  #err{color:#ff7b7b;font-size:14px;min-height:18px}
+  .small{font-size:12px!important;color:rgba(255,255,255,.45)!important}
+  .state-btn{position:fixed;top:calc(10px + env(safe-area-inset-top));z-index:9999;padding:10px 18px;font-size:15px;font-weight:700;color:#fff;background:rgba(20,24,40,.72);border:1px solid rgba(255,255,255,.25);border-radius:999px;backdrop-filter:blur(6px);cursor:pointer;display:none;user-select:none;-webkit-user-select:none}
+  .state-btn:active{transform:scale(.93);background:rgba(40,90,200,.8)}
+  #btn-save{left:calc(10px + env(safe-area-inset-left))}
+  #btn-load{right:calc(10px + env(safe-area-inset-right))}
+  #btn-exit{left:50%;transform:translateX(-50%)}
+  body.playing .state-btn{display:block}
+  #toast{position:fixed;left:50%;bottom:24%;transform:translateX(-50%) translateY(20px);background:rgba(15,18,30,.92);padding:10px 20px;border-radius:10px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:10000;white-space:nowrap}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  #keys{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);color:rgba(255,255,255,.55);font-size:12px;background:rgba(10,12,20,.55);padding:6px 14px;border-radius:8px;z-index:9000;pointer-events:none;white-space:nowrap;display:none}
+  body.playing.desktop #keys{display:block}
+  @media(max-width:700px){#keys{display:none!important}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="home">
+  <h1>GBA Player</h1>
+  <p>Play your own Game Boy Advance games in the browser. Your game file stays on your device: it is never uploaded to any server.</p>
+  <div id="drop"><div>Drop a .gba file here</div><button id="pick" type="button">Choose game file</button></div>
+  <input id="file" type="file" accept=".gba,.agb,.bin,.zip,.7z" style="display:none">
+  <div id="err"></div>
+  <p class="small">This site hosts no games. Only load games you own. Saves and save states live in your browser.</p>
+</div>
+<button id="btn-save" class="state-btn" type="button">&#11015; Save</button>
+<button id="btn-exit" class="state-btn" type="button">Exit</button>
+<button id="btn-load" class="state-btn" type="button">&#11014; Load</button>
+<div id="toast"></div>
+<div id="keys">Arrows = D-Pad &middot; Z = A &middot; X = B &middot; A = L &middot; S = R &middot; Enter = Start &middot; V = Select</div>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  if(!/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent)) document.body.classList.add('desktop');
+  function toast(m){var t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove('show')},1600)}
+  function gm(){return window.EJS_emulator&&EJS_emulator.gameManager?EJS_emulator.gameManager:null}
+  $('btn-save').onclick=function(){var m=gm();if(m&&m.quickSave){try{m.quickSave(1);toast('State saved to this browser');return}catch(e){}}toast('Use the toolbar save button')};
+  $('btn-load').onclick=function(){var m=gm();if(m&&m.quickLoad){try{m.quickLoad(1);toast('State loaded');return}catch(e){}}toast('No state yet')};
+  $('btn-exit').onclick=function(){if(confirm('Exit game? Unsaved progress is lost. Save in-game or use Save first.'))location.reload()};
+  $('pick').onclick=function(e){e.stopPropagation();$('file').click()};
+  $('drop').onclick=function(){$('file').click()};
+  ['dragover','dragenter'].forEach(function(n){$('drop').addEventListener(n,function(e){e.preventDefault();$('drop').classList.add('over')})});
+  ['dragleave','drop'].forEach(function(n){$('drop').addEventListener(n,function(e){e.preventDefault();$('drop').classList.remove('over')})});
+  $('drop').addEventListener('drop',function(e){var f=e.dataTransfer.files[0];if(f)start(f)});
+  $('file').onchange=function(){if(this.files[0])start(this.files[0])};
+  function hash(buf){var h=2166136261,a=new Uint8Array(buf);var step=Math.max(1,a.length>>>16);for(var i=0;i<a.length;i+=step){h^=a[i];h=Math.imul(h,16777619)>>>0}return h>>>0}
+  function start(file){
+    $('err').textContent='';
+    if(file.size>64*1024*1024){$('err').textContent='File is too large for a GBA game.';return}
+    var rd=new FileReader();
+    rd.onerror=function(){$('err').textContent='Could not read that file.'};
+    rd.onload=function(){
+      var buf=rd.result;
+      var name=file.name;
+      var ext=(name.split('.').pop()||'').toLowerCase();
+      if(['gba','agb','bin','zip','7z'].indexOf(ext)<0){$('err').textContent='Please choose a .gba game file.';return}
+      var url=URL.createObjectURL(new Blob([buf]));
+      document.body.classList.add('playing');
+      window.EJS_pathtodata='https://cdn.emulatorjs.org/stable/data/';
+      window.EJS_player='#game';
+      window.EJS_gameUrl=url;
+      window.EJS_core='gba';
+      window.EJS_gameName=name.replace(/\.[^.]+$/,'');
+      window.EJS_gameID=hash(buf);
+      window.EJS_color='#1AAFFF';
+      window.EJS_alignStartButton='center';
+      window.EJS_backgroundColor='#0b0b10';
+      window.EJS_language='en-US';
+      window.EJS_startOnLoaded=true;
+      window.EJS_defaultOptions={'save-state-location':'browser'};
+      window.EJS_Buttons={playPause:true,restart:true,mute:true,settings:true,fullscreen:true,saveState:true,loadState:true,quickSave:true,quickLoad:true,volume:true,gamepad:true,screenRecord:false,cheat:false,screenshot:false,cacheManager:false,saveSavFiles:false,loadSavFiles:false,exitEmulation:false};
+      window.EJS_onSaveState=function(){toast('State saved to this browser')};
+      window.EJS_onLoadState=function(){toast('State loaded')};
+      var s=document.createElement('script');
+      s.src='https://cdn.emulatorjs.org/stable/data/loader.js';
+      s.onerror=function(){document.body.classList.remove('playing');$('err').textContent='Could not load the emulator. Check your connection.'};
+      document.body.appendChild(s);
+    };
+    rd.readAsArrayBuffer(file);
+  }
+})();
+</script>
+</body>
+</html>
